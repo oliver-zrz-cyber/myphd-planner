@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#28664a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<title>我的工作记录</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<style>
+:root{font-family:system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;color:#23352e;background:#f4f6f2}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0}
+main{max-width:1100px;margin:auto;padding:28px 20px 60px}
+h1{font-size:27px;margin:0}
+h2{font-size:19px;margin:0 0 14px}
+.sub{color:#6b7c71;font-size:14px;line-height:1.55}
+header,.toolbar,.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header{justify-content:space-between;margin-bottom:18px}
+.actions{justify-content:flex-end}
+button,input,textarea{font:inherit}
+button{border:1px solid #cdd8cf;border-radius:9px;padding:9px 13px;background:#fff;color:#23352e;cursor:pointer}
+button:hover{background:#e9eee9}
+button.primary{background:#28664a;color:#fff;border-color:#28664a}
+button:disabled{opacity:.5;cursor:default}
+a.button{border:1px solid #cdd8cf;border-radius:9px;padding:9px 13px;background:#fff;color:#23352e;text-decoration:none;font-size:14px}
+a.button:hover{background:#e9eee9}
+input,textarea{border:1px solid #ccd6ce;border-radius:9px;padding:10px;background:#fff;color:#23352e}
+input[type=date]{width:150px}
+input[type=number]{width:82px}
+input[type=checkbox]{accent-color:#28664a;width:18px;height:18px}
+textarea{width:100%;line-height:1.65;resize:vertical}
+label{font-size:14px}
+.grid{display:grid;grid-template-columns:1.65fr 1fr;gap:18px}
+.card{background:#fff;border:1px solid #e0e6df;border-radius:14px;padding:20px;margin-bottom:18px}
+.stats{display:flex;gap:28px;margin:12px 0 20px}
+.stat strong{display:block;font-size:26px;color:#28664a}
+.stat span{font-size:13px;color:#6b7c71}
+.entry{display:flex;gap:12px;padding:14px 0;border-top:1px solid #edf0eb;align-items:flex-start}
+.entry .text{flex:1;overflow-wrap:anywhere}
+.entry.done .task{text-decoration:line-through;color:#809087}
+.entry button{padding:5px 9px;font-size:12px}
+.notes{white-space:pre-wrap;font-size:13px;color:#6b7c71;margin-top:5px}
+.form{display:grid;gap:10px}
+#timer{font-variant-numeric:tabular-nums;font-size:50px;letter-spacing:2px;color:#28664a;margin:10px 0}
+.days{display:grid;grid-template-columns:repeat(7,1fr);gap:5px;margin:14px 0}
+.day{padding:11px 2px;text-align:center;font-size:12px;border-radius:9px}
+.day.selected{background:#e2eee5;border-color:#28664a}
+.day b{display:block;font-size:17px;margin:6px 0}
+.status{min-height:1.4em;font-size:13px;color:#6b7c71;margin:8px 0}
+.status.error{color:#b42318}
+.chip{display:inline-flex;align-items:center;gap:6px;font-size:13px;padding:6px 10px;border-radius:999px;background:#eef2ec;color:#41524a;border:1px solid #dde5dd}
+.chip i{width:7px;height:7px;border-radius:50%;background:#3a8f62;display:inline-block}
+.chip[data-state=warn]{background:#fff4e5;border-color:#f3dcb6;color:#8a5a12}
+.chip[data-state=warn] i{background:#d18b28}
+.chip[data-state=wait]{background:#eef4ff;border-color:#d6e2f7;color:#2f5597}
+.chip[data-state=wait] i{background:#4f7bd0}
+.chip.demo{background:#f3eefe;border-color:#ded2f5;color:#5b3fa0}
+#banner{position:sticky;top:0;z-index:20;display:flex;gap:12px;align-items:center;justify-content:center;flex-wrap:wrap;padding:10px 16px;background:#fff4e5;border-bottom:1px solid #f0d9b5;color:#7a4c0a;font-size:14px}
+main .sub{margin:6px 0 0}
+hr{border:0;border-top:1px solid #e6ebe5;margin:16px 0}
+dialog{border:0;border-radius:16px;padding:24px;max-width:520px;width:calc(100% - 32px);background:#fff;color:#23352e;box-shadow:0 20px 60px rgba(20,40,30,.25)}
+dialog::backdrop{background:rgba(20,35,28,.45)}
+dialog h2{margin-bottom:10px}
+dialog input{width:100%;margin:4px 0}
+.field{display:grid;gap:6px;font-size:14px;margin:12px 0}
+.field .row{gap:8px}
+.field .row input{flex:1;min-width:0}
+summary{cursor:pointer;margin:14px 0 6px}
+code{background:#eef2ec;padding:1px 5px;border-radius:4px}
+dialog .row{margin-top:10px}
+body.readonly main{opacity:.72}
+body.readonly main a{pointer-events:none}
+footer{max-width:1100px;margin:10px auto 40px;padding:0 20px}
+@media (max-width:860px){
+  main{padding:18px 14px 50px}
+  header{align-items:flex-start;flex-direction:column;gap:10px}
+  h1{font-size:23px}
+  .actions{justify-content:flex-start;gap:6px}
+  .actions button,.actions a.button{padding:7px 10px;font-size:13px}
+  .toolbar{gap:6px}
+  .toolbar button{padding:8px 10px;font-size:13px}
+  input[type=date]{width:140px;padding:8px}
+  .grid{grid-template-columns:1fr}
+  .card{padding:16px;border-radius:12px}
+  .stats{gap:18px}
+  #timer{font-size:44px}
+  .day{padding:9px 1px}
+  .entry{gap:8px}
+  .entry button{padding:6px 8px}
+  #banner{font-size:13px;padding:8px 12px}
+}
+</style>
+</head>
+<body>
+<div id="banner" hidden><span id="bannerText"></span><button id="takeover" class="primary" type="button">在这里继续</button></div>
+<main>
+  <header>
+    <div>
+      <h1>我的工作记录 <span id="demoBadge" class="chip demo" hidden>演示</span></h1>
+      <p class="sub">一段专注，一点进展。每天记录，每周回顾。</p>
+    </div>
+    <div class="row actions">
+      <span id="sync" class="chip" data-state="ok"><i></i><span id="syncText">已同步</span></span>
+      <button id="syncNow" type="button" title="立即同步">同步</button>
+      <button id="settingsBtn" type="button">设置</button>
+      <button id="backup" type="button">下载本周数据</button>
+      <a id="export" class="button" href="#">导出 Markdown</a>
+    </div>
+  </header>
+
+  <div id="message" class="status" role="status" aria-live="polite"></div>
+
+  <div class="toolbar">
+    <button id="prev" type="button">← 前一天</button>
+    <input type="date" id="date" aria-label="记录日期">
+    <button id="next" type="button">后一天 →</button>
+    <button id="today" type="button">今天</button>
+    <span class="sub" id="weekLabel"></span>
+  </div>
+
+  <div class="grid">
+    <section>
+      <div class="card">
+        <h2>今天的番茄钟</h2>
+        <div class="stats">
+          <div class="stat"><strong id="count">0 / 8</strong><span>已完成 / 每日目标</span></div>
+          <div class="stat"><strong id="minutes">0</strong><span>已完成的分钟数</span></div>
+        </div>
+        <form id="entryForm" class="form">
+          <input id="task" required maxlength="2000" placeholder="这一个番茄钟要做什么？" aria-label="工作内容">
+          <div class="row">
+            <label>时长 <input id="duration" type="number" min="1" max="240" value="25" required> 分钟</label>
+            <label><input id="done" type="checkbox"> 已完成</label>
+          </div>
+          <textarea id="notes" rows="2" placeholder="备注 / 具体进展（可选）" aria-label="备注"></textarea>
+          <div class="row">
+            <button class="primary" type="submit" id="submitEntry">添加记录</button>
+            <button type="button" id="cancelEdit" hidden>取消编辑</button>
+          </div>
+        </form>
+        <div id="entries"></div>
+      </div>
+
+      <div class="card">
+        <h2>每日总结</h2>
+        <p class="sub">今天完成了什么？有什么阻碍？明天先做什么？</p>
+        <textarea id="daily" rows="8" placeholder="写下今天的成果、问题和下一步……"></textarea>
+        <button class="primary" id="saveDaily" type="button">保存每日总结</button>
+      </div>
+    </section>
+
+    <aside>
+      <div class="card">
+        <h2>专注计时</h2>
+        <input id="timerTask" placeholder="本次专注任务" aria-label="计时任务">
+        <div class="row" style="margin-top:12px">
+          <label>时长 <input id="timerDuration" type="number" min="1" max="240" value="25"> 分钟</label>
+        </div>
+        <div id="timer">25:00</div>
+        <div class="row">
+          <button id="start" class="primary" type="button">开始</button>
+          <button id="pause" type="button" disabled>暂停</button>
+          <button id="reset" type="button">重置</button>
+        </div>
+        <p id="timerHint" class="sub">计时结束后，确认完成即可记入当天。</p>
+        <button id="finish" type="button" hidden class="primary">完成并保存记录</button>
+      </div>
+
+      <div class="card">
+        <h2>本周进展</h2>
+        <div class="days" id="days"></div>
+        <p id="weekStats" class="sub"></p>
+      </div>
+
+      <div class="card">
+        <h2>本周预计完成</h2>
+        <p class="sub">每周四开始新的一周，到下周三结束。提前写下预期成果和要完成的任务。</p>
+        <textarea id="plan" rows="8" placeholder="例如：完成论文实验；整理汇报 PPT；读完两篇文献……"></textarea>
+        <button class="primary" id="savePlan" type="button">保存本周计划</button>
+      </div>
+
+      <div class="card">
+        <h2>每周总结</h2>
+        <p class="sub">本周成果、问题与反思、下周重点。</p>
+        <textarea id="weekly" rows="12" placeholder="回顾这一周……"></textarea>
+        <button class="primary" id="saveWeekly" type="button">保存每周总结</button>
+      </div>
+    </aside>
+  </div>
+</main>
+
+<footer>
+  <p class="sub">数据保存在你 Dropbox 的应用专属文件夹（一周一个 JSON）。后打开的设备会自动接管，旧页面暂停保存；断网时先写本地，联网后自动合并上传。</p>
+</footer>
+
+<dialog id="settings">
+  <h2>连接 Dropbox</h2>
+  <p class="sub">推荐用 Dropbox 账号授权，令牌会自动续期。先在 <a href="https://www.dropbox.com/developers/apps" target="_blank" rel="noreferrer">App Console</a> 建一个 <b>App folder</b> 应用，勾选 <code>files.content.read</code>、<code>files.content.write</code>，再把下面的回调地址加到 <b>OAuth 2 → Redirect URIs</b>。</p>
+
+  <label class="field">App key
+    <input id="appKey" autocomplete="off" spellcheck="false" placeholder="在 App Console 的 Settings 页复制">
+  </label>
+
+  <label class="field">Redirect URI（加到 App Console）
+    <span class="row">
+      <input id="redirectUri" readonly>
+      <button id="copyRedirect" type="button">复制</button>
+    </span>
+  </label>
+
+  <p id="redirectHint" class="status"></p>
+  <div class="row">
+    <button id="connectDropbox" class="primary" type="button">连接 Dropbox</button>
+  </div>
+  <p id="connectedInfo" class="status"></p>
+  <p id="settingsError" class="status error"></p>
+
+  <details>
+    <summary class="sub">备用：直接粘贴访问令牌</summary>
+    <input id="token" type="password" autocomplete="off" spellcheck="false" placeholder="Dropbox 访问令牌">
+    <div class="row">
+      <button id="saveToken" type="button">保存令牌</button>
+      <span class="sub">令牌过期后需要重新粘贴</span>
+    </div>
+  </details>
+
+  <hr>
+  <div class="row">
+    <button id="signOut" type="button">断开连接</button>
+    <button id="closeSettings" type="button">关闭</button>
+    <button id="demoBtn" type="button">先看演示</button>
+  </div>
+</dialog>
+
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
