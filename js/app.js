@@ -106,11 +106,25 @@ function hasOAuthSession() {
   return Boolean(appKey && new DropboxAuth({ clientId: appKey }).hasSession());
 }
 
+function initialDay() {
+  let saved = null;
+  try {
+    saved = localStorage.getItem('myphd.lastDay');
+  } catch {
+    saved = null;
+  }
+  if (saved && /^\d{4}-\d{2}-\d{2}$/.test(saved)) {
+    const parsed = new Date(saved + 'T00:00:00Z');
+    if (!Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === saved) return saved;
+  }
+  return chinaToday();
+}
+
 async function start(client, demo) {
   store = new PlannerStore({ client, onEvent: handleEvent });
   $('demoBadge').hidden = !demo;
   try {
-    await load(chinaToday());
+    await load(initialDay());
   } catch (error) {
     if (error instanceof AuthError) {
       openSettings({ firstRun: true, error: '访问令牌失效，请重新填写。' });
@@ -256,6 +270,7 @@ async function load(day) {
   if (token !== generation) return;
   state = next;
   loadedDay = day;
+  localStorage.setItem('myphd.lastDay', day);
   $('date').value = day;
   for (const kind of ['daily', 'weekly', 'plan']) {
     $(kind).value = state[kind];
@@ -360,7 +375,7 @@ function render() {
   if (!rows.length) {
     const empty = document.createElement('p');
     empty.className = 'sub';
-    empty.textContent = '还没有记录，写下今天的第一个任务吧。';
+    empty.textContent = '这一天还没有记录。如果是在找旧数据，点上面的「← 上一周」；或者直接把日期改成 2026-10-08。';
     entries.append(empty);
   }
 
@@ -453,7 +468,19 @@ $('date').onchange = guard(async () => {
 
 $('prev').onclick = guard(() => navigate(shiftDay(loadedDay, -1)));
 $('next').onclick = guard(() => navigate(shiftDay(loadedDay, 1)));
+$('prevWeek').onclick = guard(() => navigate(shiftDay(loadedDay, -7)));
+$('nextWeek').onclick = guard(() => navigate(shiftDay(loadedDay, 7)));
 $('today').onclick = guard(() => navigate(chinaToday()));
+$('jump').onclick = guard(async () => {
+  const day = $('date').value;
+  if (day) await navigate(day);
+});
+$('date').onkeydown = (event) => {
+  if (event.key === 'Enter') {
+    event.preventDefault();
+    $('jump').click();
+  }
+};
 
 $('export').onclick = (event) => {
   event.preventDefault();
