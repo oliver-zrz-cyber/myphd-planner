@@ -1,5 +1,7 @@
 # 我的工作记录（Dropbox 版）
 
+> 线上地址：<https://oliver-zrz-cyber.github.io/myphd-planner/>
+
 原 `MYPHD/record&plan/pomodoro` 的跨设备版本：纯静态网页，数据直接读写你 Dropbox 里一个**应用专属文件夹**。
 电脑、手机、平板打开同一个网址，就是同一份数据；不需要服务器，也不需要把电脑一直开着。
 
