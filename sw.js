@@ -1,5 +1,5 @@
 /* 只缓存应用外壳；Dropbox 请求一律走网络。 */
-const CACHE = 'myphd-planner-v3';
+const CACHE = 'myphd-planner-v4';
 const ASSETS = [
   './',
   './index.html',
