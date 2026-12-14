@@ -1,11 +1,11 @@
 /* 只缓存应用外壳；Dropbox 请求一律走网络。 */
-const CACHE = 'myphd-planner-v4';
+const CACHE = 'myphd-planner-v5';
 const ASSETS = [
   './',
   './index.html',
-  './js/app.js',
-  './js/store.js',
-  './js/auth.js',
+  './js/app.js?v=20261214',
+  './js/store.js?v=20261214',
+  './js/auth.js?v=20261214',
   './manifest.webmanifest',
   './icon.svg',
   './icon-192.png',
@@ -25,7 +25,7 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) => Promise.all(keys.filter((key) => key !== CACHE).map((key) => caches.delete(key))))
+      .then((keys) => Promise.all(keys.filter((key) => key.startsWith('myphd-planner-') && key !== CACHE).map((key) => caches.delete(key))))
       .then(() => self.clients.claim()),
   );
 });

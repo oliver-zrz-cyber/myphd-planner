@@ -1,9 +1,10 @@
+export const CATEGORIES = ['执行', '宏观思考', '学习与输入', '观测与思考'];
 /**
  * MYPHD Planner — 数据、合并与 Dropbox 同步层。
  *
  * 设计要点：
  * 1. 一周一个 JSON，写入带 rev 校验；冲突时拉取远端按条合并再重试。
- * 2. presence.json 作为“单写者租约”：后打开的设备接管，旧设备变只读。
+ * 2. tasks-presence.json 作为“单写者租约”：后打开的设备接管，旧设备变只读。
  * 3. 本地缓存 + 脏标记：断网照常记录，联网后自动补传。
  *
  * 本文件不依赖 DOM，可在浏览器与 Node 测试中运行。
@@ -13,7 +14,7 @@ const CONTENT_API = 'https://content.dropboxapi.com/2';
 const API_TIMEOUT = 20000;
 const STALE_MS = 15 * 60 * 1000;
 const TOMBSTONE_MS = 120 * 24 * 60 * 60 * 1000;
-const PRESENCE_PATH = '/presence.json';
+const PRESENCE_PATH = '/tasks-presence.json';
 
 /* ------------------------------------------------------------------ */
 /* 时间与日期                                                          */
@@ -72,12 +73,11 @@ function normItem(value) {
 }
 
 function normSession(s) {
-  const minutes = Number(s?.minutes);
   return {
     id: String(s?.id || ''),
     day: String(s?.day || ''),
     task: String(s?.task || ''),
-    minutes: Number.isFinite(minutes) ? Math.min(240, Math.max(1, Math.round(minutes))) : 25,
+    category: CATEGORIES.includes(s?.category) ? s.category : CATEGORIES[0],
     done: !!s?.done,
     notes: String(s?.notes || ''),
     created_at: String(s?.created_at || s?.updated_at || ''),
@@ -209,17 +209,13 @@ export function exportMarkdown(weekDoc, day) {
     '',
     `${start} — ${doc.end}`,
     '',
-    '## 本周预计完成',
-    '',
-    doc.plan.content,
-    '',
   ];
   for (let i = 0; i < 7; i += 1) {
     const current = shiftDay(start, i);
     lines.push('## ' + current, '');
     for (const s of doc.sessions) {
       if (s.deleted || s.day !== current) continue;
-      lines.push(`- [${s.done ? 'x' : ' '}] ${s.task}（${s.minutes} 分钟）`);
+      lines.push(`- [${s.done ? 'x' : ' '}] 【${s.category}】${s.task}`);
       if (s.notes) lines.push('  备注：' + s.notes.replace(/\n/g, '\n  '));
     }
     lines.push('', '### 每日总结', '', doc.daily[current]?.content || '', '');
@@ -384,8 +380,7 @@ export class DropboxClient {
 export class DemoClient {
   constructor(storage = globalThis.localStorage) {
     this.storage = storage;
-    this.key = 'myphd.demo.files';
-    if (!this.read().__seeded) this.seed();
+    this.key = 'myphd.tasks.demo.files';
   }
 
   read() {
@@ -423,36 +418,8 @@ export class DemoClient {
     return { rev: next };
   }
 
-  seed() {
-    const start = weekStart(chinaToday());
-    const doc = emptyWeek(start);
-    const at = new Date().toISOString();
-    const today = chinaToday();
-    const days = [0, 1, 2].map((i) => shiftDay(start, i));
-    doc.plan = {
-      content: '完成实验数据分析；修改论文第三章；准备组会汇报。',
-      updated_at: at,
-    };
-    doc.sessions = [
-      { id: uid(), day: days[0], task: '整理实验数据', minutes: 50, done: true, notes: '已完成清洗', created_at: at, updated_at: at, deleted: false },
-      { id: uid(), day: days[0], task: '读论文', minutes: 25, done: true, notes: '', created_at: at, updated_at: at, deleted: false },
-      { id: uid(), day: days[1], task: '改第三章', minutes: 50, done: true, notes: '', created_at: at, updated_at: at, deleted: false },
-      { id: uid(), day: days[1], task: '准备组会', minutes: 25, done: false, notes: '', created_at: at, updated_at: at, deleted: false },
-      { id: uid(), day: today, task: '写第三章第二节', minutes: 50, done: true, notes: '完成初稿', created_at: at, updated_at: at, deleted: false },
-      { id: uid(), day: today, task: '整理参考文献', minutes: 25, done: false, notes: '', created_at: at, updated_at: at, deleted: false },
-    ];
-    doc.daily[days[0]] = { content: '数据清洗完成，明天开始写第三章。', updated_at: at };
-    doc.daily[today] = { content: '第二节写完，明天补图。', updated_at: at };
-    doc.weekly = { content: '本周重点是把第三章的框架搭起来。', updated_at: at };
-    const files = {
-      [this.weekPath(start)]: { rev: 'rev-demo-1', text: JSON.stringify(canonicalWeek(doc)) },
-      __seeded: true,
-    };
-    this.write(files);
-  }
-
   weekPath(start) {
-    return `/week-${start}.json`;
+    return `/tasks-week-${start}.json`;
   }
 }
 
@@ -461,13 +428,14 @@ export class DemoClient {
 /* ------------------------------------------------------------------ */
 
 export class StoreCache {
-  constructor(storage = globalThis.localStorage) {
+  constructor(storage = globalThis.localStorage, prefix = 'myphd.tasks.') {
+    this.prefix = prefix;
     this.storage = storage;
   }
 
   get(key) {
     try {
-      return this.storage?.getItem('myphd.' + key) ?? null;
+      return this.storage?.getItem(this.prefix + key) ?? null;
     } catch {
       return null;
     }
@@ -475,7 +443,7 @@ export class StoreCache {
 
   set(key, value) {
     try {
-      this.storage?.setItem('myphd.' + key, value);
+      this.storage?.setItem(this.prefix + key, value);
     } catch {
       /* 空间不足时忽略 */
     }
@@ -487,7 +455,7 @@ export class StoreCache {
 /* ------------------------------------------------------------------ */
 
 export class PlannerStore {
-  constructor({ client, cache = new StoreCache(), onEvent = () => {}, now = () => new Date() }) {
+  constructor({ client, cache = client instanceof DemoClient ? new StoreCache(globalThis.localStorage, 'myphd.tasks.preview.') : new StoreCache(), onEvent = () => {}, now = () => new Date() }) {
     this.client = client;
     this.cache = cache;
     this.onEvent = onEvent;
@@ -507,7 +475,7 @@ export class PlannerStore {
     this._lastBeat = 0;
     this._channel =
       typeof window !== 'undefined' && typeof BroadcastChannel !== 'undefined'
-        ? new BroadcastChannel('myphd-planner-presence')
+        ? new BroadcastChannel(client instanceof DemoClient ? 'myphd-preview-presence' : 'myphd-tasks-presence')
         : null;
     if (this._channel) {
       this._channel.onmessage = (event) => {
@@ -528,7 +496,7 @@ export class PlannerStore {
   }
 
   weekPath(start) {
-    return `/week-${start}.json`;
+    return `/tasks-week-${start}.json`;
   }
 
   get isPassive() {

@@ -1,12 +1,13 @@
 import {
+  CATEGORIES,
   PlannerStore,
   DropboxClient,
   DemoClient,
   AuthError,
   chinaToday,
   shiftDay,
-} from './store.js';
-import { DropboxAuth, currentRedirectUri, getAppKey, setAppKey } from './auth.js';
+} from './store.js?v=20261214';
+import { DropboxAuth, currentRedirectUri, getAppKey, setAppKey } from './auth.js?v=20261214';
 
 const $ = (id) => document.getElementById(id);
 const TOKEN_KEY = 'myphd.dropbox.token';
@@ -17,8 +18,9 @@ let loadedDay = '';
 let editing = null;
 let generation = 0;
 let readOnly = false;
+let loading = false;
 
-const dirty = { daily: false, weekly: false, plan: false };
+const dirty = { daily: false, weekly: false };
 const saveTimers = {};
 
 /* ------------------------------------------------------------------ */
@@ -71,7 +73,7 @@ function formatTime(iso) {
 
 async function boot() {
   const params = new URLSearchParams(location.search);
-  if (params.has('demo')) {
+  if (location.protocol === 'file:' || params.has('demo')) {
     start(new DemoClient(), true);
     return;
   }
@@ -109,7 +111,7 @@ function hasOAuthSession() {
 function initialDay() {
   let saved = null;
   try {
-    saved = localStorage.getItem('myphd.lastDay');
+    saved = localStorage.getItem('myphd.tasks.lastDay');
   } catch {
     saved = null;
   }
@@ -123,6 +125,7 @@ function initialDay() {
 async function start(client, demo) {
   store = new PlannerStore({ client, onEvent: handleEvent });
   $('demoBadge').hidden = !demo;
+  $('options').hidden = demo;
   try {
     await load(initialDay());
   } catch (error) {
@@ -196,7 +199,7 @@ function renderSync() {
     text = '待同步';
     kind = 'wait';
   }
-  $('syncText').textContent = text;
+  $('syncText').textContent = !$('demoBadge').hidden && !store.isPassive ? (store.isDirty ? '保存中' : '本地保存') : text;
   $('sync').dataset.state = kind;
 }
 
@@ -205,7 +208,7 @@ function renderSync() {
 /* ------------------------------------------------------------------ */
 
 function captureEditors() {
-  for (const kind of ['daily', 'weekly', 'plan']) {
+  for (const kind of ['daily', 'weekly']) {
     clearTimeout(saveTimers[kind]);
     if (!dirty[kind]) continue;
     try {
@@ -242,17 +245,11 @@ function setReadOnly(on) {
 
 function applyDisabled() {
   document.querySelectorAll('main input, main textarea, main button').forEach((el) => {
-    el.disabled = readOnly;
+    el.disabled = readOnly || loading || (!state && el.closest('section') !== null);
   });
-  if (readOnly) {
-    // 计时器和表单按钮统一禁用；接管后由 render/paintTimer 恢复。
-    ['start', 'pause', 'reset', 'finish', 'submitEntry', 'cancelEdit', 'saveDaily', 'savePlan', 'saveWeekly'].forEach((id) => {
-      const el = $(id);
-      if (el) el.disabled = true;
-    });
-  }
+  $('editCategory').disabled = readOnly;
+  if (readOnly) $('editor').close();
 }
-
 /* ------------------------------------------------------------------ */
 /* 加载与保存                                                          */
 /* ------------------------------------------------------------------ */
@@ -270,9 +267,9 @@ async function load(day) {
   if (token !== generation) return;
   state = next;
   loadedDay = day;
-  localStorage.setItem('myphd.lastDay', day);
+  localStorage.setItem('myphd.tasks.lastDay', day);
   $('date').value = day;
-  for (const kind of ['daily', 'weekly', 'plan']) {
+  for (const kind of ['daily', 'weekly']) {
     $(kind).value = state[kind];
     dirty[kind] = false;
   }
@@ -285,6 +282,7 @@ async function saveReview(kind) {
   dirty[kind] = false;
   try {
     store.saveReview(kind, content, { day: loadedDay });
+    state[kind] = content;
   } catch (error) {
     dirty[kind] = true;
     throw error;
@@ -292,7 +290,7 @@ async function saveReview(kind) {
 }
 
 async function flushEditors() {
-  for (const kind of ['daily', 'weekly', 'plan']) {
+  for (const kind of ['daily', 'weekly']) {
     clearTimeout(saveTimers[kind]);
     await saveReview(kind);
   }
@@ -300,9 +298,16 @@ async function flushEditors() {
 
 async function navigate(day) {
   await queued(async () => {
-    await flushEditors();
-    await load(day);
-    cancelEdit();
+    loading = true;
+    applyDisabled();
+    try {
+      await flushEditors();
+      await load(day);
+      cancelEdit();
+    } finally {
+      loading = false;
+      applyDisabled();
+    }
   });
 }
 
@@ -310,146 +315,102 @@ async function navigate(day) {
 /* 渲染                                                                */
 /* ------------------------------------------------------------------ */
 
+
+const paths = [
+  'M4 12l5 5L20 6',
+  'M12 3a9 9 0 1 0 .01 0 M16 8l-2.5 5.5L8 16l2.5-5.5Z',
+  'M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14',
+  'M2 12Q12 -3 22 12Q12 27 2 12Z M15 12a3 3 0 1 0-6 0 3 3 0 1 0 6 0'
+];
+const groups = CATEGORIES.map((category,i)=>{
+  const card = document.createElement('section');
+  card.innerHTML = `<h2><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${paths[i]}"/></svg>${category}<small></small></h2>
+    <div class="list"></div><form><button aria-label="添加到${category}">＋</button><input aria-label="${category}任务" placeholder="添加任务" maxlength="500" autocomplete="off" required></form>`;
+  $('groups').append(card);
+  $('editCategory').add(new Option(category,category));
+  const field = card.querySelector('input');
+  card.querySelector('form').onsubmit = guard(async event=>{
+    event.preventDefault();
+    const task = field.value.trim();
+    if (!task || !state || readOnly) return;
+    store.addSession({day:loadedDay,category,task,done:false});
+    field.value = '';
+    refresh();
+    field.focus();
+  });
+  return card;
+});
+
 function render() {
   if (!state) return;
-  const rows = state.sessions.filter((r) => r.day === loadedDay);
-  const complete = rows.filter((r) => r.done);
-  $('count').textContent = complete.length + ' / 8';
-  $('minutes').textContent = complete.reduce((n, r) => n + r.minutes, 0);
-  $('weekLabel').textContent = state.start + ' — ' + state.end;
-
-  const entries = $('entries');
-  entries.replaceChildren();
-  for (const row of rows) {
-    const el = document.createElement('div');
-    el.className = 'entry' + (row.done ? ' done' : '');
-    const check = document.createElement('input');
-    check.type = 'checkbox';
-    check.checked = !!row.done;
-    check.setAttribute('aria-label', '完成 ' + row.task);
-    check.onchange = guard(async () => {
-      try {
-        store.updateSession(row.id, { done: check.checked });
+  $('weekLabel').textContent = [state.start,state.end].map(d=>d.slice(5).replace('-','/')).join(' – ');
+  for (const kind of ['daily','weekly']) {
+    if (!dirty[kind] && $(kind).value !== state[kind]) $(kind).value = state[kind];
+  }
+  groups.forEach((card,i)=>{
+    const rows = state.sessions.filter(r=>r.day===loadedDay && r.category===CATEGORIES[i]);
+    card.querySelector('small').textContent = rows.filter(r=>r.done).length+' / '+rows.length;
+    const list = card.querySelector('.list');
+    list.replaceChildren();
+    for (const row of rows) {
+      const line = document.createElement('div');
+      line.className = 'task';
+      const check = document.createElement('input');
+      check.type = 'checkbox';
+      check.checked = row.done;
+      check.setAttribute('aria-label','完成 '+row.task);
+      check.onchange = guard(()=>{
+        if (readOnly) return;
+        store.updateSession(row.id,{done:check.checked});
         refresh();
-      } catch (error) {
-        check.checked = !!row.done;
-        throw error;
-      }
-    });
-
-    const text = document.createElement('div');
-    text.className = 'text';
-    const title = document.createElement('div');
-    title.className = 'task';
-    title.textContent = row.task;
-    const meta = document.createElement('div');
-    meta.className = 'notes';
-    meta.textContent = row.minutes + ' 分钟' + (row.notes ? ' · ' + row.notes : '');
-    text.append(title, meta);
-
-    const edit = document.createElement('button');
-    edit.textContent = '编辑';
-    edit.onclick = () => {
-      editing = row.id;
-      $('task').value = row.task;
-      $('duration').value = row.minutes;
-      $('done').checked = !!row.done;
-      $('notes').value = row.notes;
-      $('submitEntry').textContent = '保存修改';
-      $('cancelEdit').hidden = false;
-      $('task').focus();
-    };
-
-    const del = document.createElement('button');
-    del.textContent = '删除';
-    del.onclick = guard(async () => {
-      if (!confirm('删除这条记录？')) return;
-      store.deleteSession(row.id);
-      if (editing === row.id) cancelEdit();
-      refresh();
-    });
-
-    el.append(check, text, edit, del);
-    entries.append(el);
-  }
-  if (!rows.length) {
-    const empty = document.createElement('p');
-    empty.className = 'sub';
-    empty.textContent = '这一天还没有记录。如果是在找旧数据，点上面的「← 上一周」；或者直接把日期改成 2026-10-08。';
-    entries.append(empty);
-  }
-
-  const days = $('days');
-  days.replaceChildren();
-  for (let i = 0; i < 7; i += 1) {
-    const day = shiftDay(state.start, i);
-    const count = state.sessions.filter((r) => r.day === day && r.done).length;
-    const b = document.createElement('button');
-    b.className = 'day' + (day === loadedDay ? ' selected' : '');
-    b.textContent = ['四', '五', '六', '日', '一', '二', '三'][i];
-    const num = document.createElement('b');
-    num.textContent = count;
-    const date = document.createElement('span');
-    date.textContent = day.slice(5);
-    b.append(num, date);
-    b.onclick = guard(() => navigate(day));
-    days.append(b);
-  }
-  const all = state.sessions.filter((r) => r.done);
-  $('weekStats').textContent =
-    '本周完成 ' + all.length + ' 个番茄钟，共 ' + all.reduce((n, r) => n + r.minutes, 0) + ' 分钟。';
+      });
+      const edit = document.createElement('button');
+      edit.textContent = row.task;
+      edit.title = '编辑任务';
+      edit.onclick = ()=>{
+        editing = row.id;
+        $('editText').value = row.task;
+        $('editCategory').value = row.category;
+        $('editor').showModal();
+      };
+      line.append(check,edit);
+      list.append(line);
+    }
+  });
   applyDisabled();
-  renderSync();
 }
 
-async function refresh() {
-  const day = loadedDay;
-  state = store.state(day);
+function refresh() {
+  state = store.state(loadedDay);
   render();
 }
-
-/* ------------------------------------------------------------------ */
-/* 表单与导航                                                          */
-/* ------------------------------------------------------------------ */
-
 function cancelEdit() {
   editing = null;
-  $('entryForm').reset();
-  $('submitEntry').textContent = '添加记录';
-  $('cancelEdit').hidden = true;
+  $('editor').close();
+  for (const card of groups) card.querySelector('form').reset();
 }
-
-$('entryForm').onsubmit = (event) => {
+$('cancel').onclick = ()=>$('editor').close();
+$('editForm').onsubmit = guard(event=>{
   event.preventDefault();
-  guard(async () => {
-    if (readOnly) return;
-    const task = $('task').value.trim();
-    const minutes = Number($('duration').value);
-    if (!task) throw new Error('请填写工作内容');
-    if (!Number.isInteger(minutes) || minutes < 1 || minutes > 240) throw new Error('时长须为 1–240 分钟');
-    const done = $('done').checked;
-    const notes = $('notes').value;
-    if (editing) {
-      store.updateSession(editing, { task, minutes, done, notes, day: loadedDay });
-    } else {
-      store.addSession({ day: loadedDay, task, minutes, done, notes });
-    }
-    cancelEdit();
-    await refresh();
-    message('记录已保存');
-  })();
-};
+  const task = $('editText').value.trim();
+  if (readOnly || !editing || !task) return;
+  store.updateSession(editing,{task,category:$('editCategory').value});
+  $('editor').close();
+  refresh();
+});
+$('remove').onclick = guard(()=>{
+  if (readOnly || !editing || !confirm('删除这条任务？')) return;
+  store.deleteSession(editing);
+  $('editor').close();
+  refresh();
+});
 
-$('cancelEdit').onclick = cancelEdit;
-
-for (const kind of ['daily', 'weekly', 'plan']) {
+for (const kind of ['daily', 'weekly']) {
   $(kind).oninput = () => {
     dirty[kind] = true;
     clearTimeout(saveTimers[kind]);
-    saveTimers[kind] = setTimeout(guard(() => queued(() => saveReview(kind))), 900);
+    guard(() => saveReview(kind))();
   };
-  const buttonId = 'save' + kind[0].toUpperCase() + kind.slice(1);
-  $(buttonId).onclick = guard(() => queued(() => saveReview(kind)));
 }
 
 $('date').onchange = guard(async () => {
@@ -468,20 +429,7 @@ $('date').onchange = guard(async () => {
 
 $('prev').onclick = guard(() => navigate(shiftDay(loadedDay, -1)));
 $('next').onclick = guard(() => navigate(shiftDay(loadedDay, 1)));
-$('prevWeek').onclick = guard(() => navigate(shiftDay(loadedDay, -7)));
-$('nextWeek').onclick = guard(() => navigate(shiftDay(loadedDay, 7)));
 $('today').onclick = guard(() => navigate(chinaToday()));
-$('jump').onclick = guard(async () => {
-  const day = $('date').value;
-  if (day) await navigate(day);
-});
-$('date').onkeydown = (event) => {
-  if (event.key === 'Enter') {
-    event.preventDefault();
-    $('jump').click();
-  }
-};
-
 $('export').onclick = (event) => {
   event.preventDefault();
   guard(async () => {
@@ -515,120 +463,9 @@ $('takeover').onclick = guard(async () => {
   message('已在这台设备继续，其他页面将暂停保存');
 });
 
-/* ------------------------------------------------------------------ */
-/* 计时器                                                              */
-/* ------------------------------------------------------------------ */
-
-let running = false;
-let deadline = 0;
-let remaining = 25 * 60;
-let timerRecord = null;
-
-function persistTimer() {
-  if (timerRecord) localStorage.setItem('workTimer', JSON.stringify({ running, deadline, remaining, timerRecord }));
-  else localStorage.removeItem('workTimer');
-}
-
-function paintTimer() {
-  const seconds = running ? Math.max(0, Math.ceil((deadline - Date.now()) / 1000)) : remaining;
-  $('timer').textContent =
-    String(Math.floor(seconds / 60)).padStart(2, '0') + ':' + String(seconds % 60).padStart(2, '0');
-  $('start').disabled = readOnly || running || (!!timerRecord && seconds === 0);
-  $('start').textContent = timerRecord ? '继续' : '开始';
-  $('pause').disabled = readOnly || !running;
-  $('timerTask').disabled = readOnly || !!timerRecord;
-  $('timerDuration').disabled = readOnly || !!timerRecord;
-  $('finish').hidden = !timerRecord || seconds > 0;
-  if (timerRecord) {
-    $('timerHint').textContent = '任务：' + timerRecord.task + ' · 记录日期：' + timerRecord.day;
-  } else if (!readOnly) {
-    $('timerHint').textContent = '计时结束后，确认完成即可记入当天。';
-  }
-  if (running && seconds === 0) {
-    running = false;
-    remaining = 0;
-    persistTimer();
-    $('start').disabled = true;
-    $('pause').disabled = true;
-    $('finish').hidden = false;
-    message('番茄钟结束！确认完成后保存记录。');
-  }
-}
-
-$('start').onclick = () => {
-  if (readOnly) return;
-  if (!timerRecord) {
-    const task = $('timerTask').value.trim();
-    const minutes = Number($('timerDuration').value);
-    if (!task) return message('请先填写本次专注任务', true);
-    if (!Number.isInteger(minutes) || minutes < 1 || minutes > 240) return message('时长须为 1–240 分钟', true);
-    timerRecord = { day: chinaToday(), task, minutes, done: true };
-    remaining = minutes * 60;
-  }
-  deadline = Date.now() + remaining * 1000;
-  running = true;
-  persistTimer();
-  paintTimer();
-};
-
-$('pause').onclick = () => {
-  if (readOnly) return;
-  remaining = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
-  running = false;
-  persistTimer();
-  paintTimer();
-};
-
-$('reset').onclick = () => {
-  if (readOnly) return;
-  if (timerRecord && !confirm('放弃本次计时？已有工作记录不受影响。')) return;
-  running = false;
-  timerRecord = null;
-  remaining = Number($('timerDuration').value || 25) * 60;
-  persistTimer();
-  paintTimer();
-};
-
-$('timerDuration').oninput = () => {
-  if (!timerRecord) {
-    remaining = Math.max(1, Number($('timerDuration').value) || 25) * 60;
-    paintTimer();
-  }
-};
-
-$('finish').onclick = guard(async () => {
-  if (!timerRecord || readOnly) return;
-  $('finish').disabled = true;
-  try {
-    store.addSession({ ...timerRecord });
-    running = false;
-    timerRecord = null;
-    remaining = Number($('timerDuration').value) * 60;
-    persistTimer();
-    paintTimer();
-    await refresh();
-    message('本次番茄钟已保存');
-  } finally {
-    $('finish').disabled = false;
-  }
-});
-
-try {
-  const saved = JSON.parse(localStorage.getItem('workTimer'));
-  if (saved && saved.timerRecord) {
-    ({ running, deadline, remaining, timerRecord } = saved);
-    $('timerTask').value = timerRecord.task;
-    $('timerDuration').value = timerRecord.minutes;
-  }
-} catch {
-  localStorage.removeItem('workTimer');
-}
-
-setInterval(paintTimer, 500);
-paintTimer();
 
 window.addEventListener('beforeunload', (event) => {
-  if (dirty.daily || dirty.weekly || dirty.plan) {
+  if (dirty.daily || dirty.weekly) {
     event.preventDefault();
     event.returnValue = '';
   }
@@ -730,6 +567,7 @@ $('signOut').onclick = () => {
   location.href = location.pathname;
 };
 
+applyDisabled();
 boot().catch((error) => {
   message(error?.message || '启动失败', true);
 });
@@ -739,3 +577,4 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
     navigator.serviceWorker.register('./sw.js').catch(() => {});
   });
 }
+

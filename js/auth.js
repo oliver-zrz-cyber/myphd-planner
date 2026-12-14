@@ -6,7 +6,7 @@
  *   回到页面 → complete() 用 code + verifier 换 refresh token
  *   getToken() → 过期前自动用 refresh token 换 4 小时 access token
  */
-import { AuthError } from './store.js';
+import { AuthError } from './store.js?v=20261214';
 
 const AUTHORIZE_URL = 'https://www.dropbox.com/oauth2/authorize';
 const TOKEN_URL = 'https://api.dropboxapi.com/oauth2/token';
